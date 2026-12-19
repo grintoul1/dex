@@ -15,6 +15,7 @@ from pycparser.c_ast import (
     ExprList,
     FuncCall,
     ID,
+    InitList,
     NodeVisitor,
     TernaryOp,
     UnaryOp,
@@ -66,6 +67,20 @@ def _eval_const_expr(expr, const_ids: dict[str, int]) -> int:
     if isinstance(expr, Cast):
         return _eval_const_expr(expr.expr, const_ids)
 
+    if isinstance(expr, UnaryOp) and expr.op == 'sizeof':
+        inner = expr.expr
+
+        if isinstance(inner, FuncCall):
+            if isinstance(inner.name, ID) and inner.name.name == 'COMPOUND_STRING':
+                string_value = extract_compound_str(inner)
+
+                # sizeof includes the null terminator
+                return len(string_value.encode('utf-8')) + 1
+
+        raise ValueError(
+            f'Unsupported sizeof expression: {type(inner).__name__}'
+        )
+
     if isinstance(expr, UnaryOp):
         val = _eval_const_expr(expr.expr, const_ids)
         match expr.op:
@@ -92,6 +107,10 @@ def _eval_const_expr(expr, const_ids: dict[str, int]) -> int:
 
     if hasattr(expr, 'value'):
         return _parse_int_literal(expr.value)
+
+    if isinstance(expr, FuncCall):
+        print("Unsupported function call in constant expression:")
+        expr.show()
 
     raise ValueError(f'cannot evaluate expression to int: {type(expr)}')
 
@@ -230,24 +249,36 @@ def process_ternary(expr: TernaryOp) -> typing.Any:
     return expr.iftrue if eval_binary_operand(expr.cond) else expr.iffalse
 
 def extract_compound_str(expr) -> str:
-    # Depending on the compiler used for preprocessing, this could be expanded
-    # to a number of types.
+    # Handle compiler-dependent COMPOUND_STRING representations.
 
-    # arm-none-eabi-gcc expands the macro to Cast(FuncCall(ExprList([Constant])))
     if isinstance(expr, Cast):
-        return expr.expr.args.exprs[-1].value.replace('\\n', ' ')[1:-1]
+        return extract_compound_str(expr.expr)
 
-    # clang expands the macro to CompoundLiteral(InitList([Constant]))
     if isinstance(expr, CompoundLiteral):
-        return expr.init.exprs[-1].value.replace('\\n', ' ')[1:-1]
+        return extract_compound_str(expr.init)
 
-    if isinstance(expr.exprs[-1], FuncCall):
-        return extract_compound_str(expr.exprs[0].args)
-    return expr.exprs[-1].value.replace('\\n', ' ')[1:-1]
+    if isinstance(expr, FuncCall):
+        return extract_compound_str(expr.args)
+
+    if isinstance(expr, (InitList, ExprList)):
+        if not expr.exprs:
+            return ''
+        return extract_compound_str(expr.exprs[-1])
+
+    if isinstance(expr, Constant):
+        if expr.type == 'string':
+            return expr.value.replace('\\n', ' ')[1:-1]
+
+    raise ValueError(
+        f'Unsupported compound string expression: {type(expr).__name__}'
+    )
 
 def extract_u8_str(expr) -> str:
     # Depending on the compiler used for preprocessing, this could be expanded
     # to a number of types.
+
+    if isinstance(expr, TernaryOp):
+        return extract_u8_str(process_ternary(expr))
 
     # gcc can wrap the string expression in a cast.
     if isinstance(expr, Cast):

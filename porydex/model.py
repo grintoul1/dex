@@ -26,6 +26,7 @@ DAMAGE_TYPE: list[str] = [
 ]
 
 DAMAGE_CATEGORY: list[str] = [
+    'None',
     'Physical',
     'Special',
     'Status',

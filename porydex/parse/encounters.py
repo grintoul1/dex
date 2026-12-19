@@ -131,17 +131,32 @@ def parse_encounter_header(header: InitList,
     return encs
 
 def parse_encounter_def(entry: InitList, species_names: list[str]) -> Encounter:
-    try:
-        return Encounter(
-            species=name_key(species_names[extract_int(entry.exprs[2])]),
-            min_lvl=extract_int(entry.exprs[0]),
-            max_lvl=extract_int(entry.exprs[1]),
+    values = entry.exprs
+
+    if len(values) < 2:
+        raise ValueError(
+            f'Encounter entry has insufficient values: {len(values)}'
         )
-    except Exception as e:
-        id = extract_int(entry.exprs[2])
-        print(f'{id=}')
-        print(f'{len(species_names)=}')
-        raise e
+
+    min_level = extract_int(values[0])
+    max_level = extract_int(values[1])
+
+    # C implicitly initialises omitted struct members to zero.
+    if len(values) >= 3:
+        species_id = extract_int(values[2])
+    else:
+        species_id = 0
+
+    if not 0 <= species_id < len(species_names):
+        raise ValueError(
+            f'Invalid encounter species ID: {species_id}'
+        )
+
+    return Encounter(
+        species=name_key(species_names[species_id]),
+        min_lvl=min_level,
+        max_lvl=max_level,
+    )
 
 def parse_encounters_data(exts, jd: dict, species_names: list[str]) -> dict[str, dict[str, EncounterRate] | dict[str, dict]]:
     headers = []

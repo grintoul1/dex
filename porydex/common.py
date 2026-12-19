@@ -6,6 +6,7 @@ PICKLE_PATH = pathlib.Path('./.pickled')
 
 PREPROCESS_LIBC = [
     r'-E',
+    r'-nostdinc',
     r'-Ifake_libc_include',
     r'-D__attribute__(x)=', # these are irrelevant to preprocessing, and it doesn't know how to parse them anyways
 ]
